@@ -1,0 +1,197 @@
+@page "/models"
+@using OllamaBlazorClient.Models
+@using OllamaBlazorClient.Services
+@using OllamaBlazorClient.Components
+@inject OllamaService OllamaService
+
+<PageTitle>Available Models</PageTitle>
+
+<div class="models-container">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>Available Models</h2>
+        <div class="btn-group">
+            <button class="btn btn-success" @onclick="ShowInstallModal">
+                <i class="fas fa-plus"></i> Install Model
+            </button>
+            <button class="btn btn-primary" @onclick="LoadModels">
+                <i class="fas fa-sync-alt"></i> Refresh
+            </button>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+            <p class="mt-2">Loading models...</p>
+        </div>
+    }
+    else if (!models.Any())
+    {
+        <div class="alert alert-warning" role="alert">
+            <h4 class="alert-heading">No models found</h4>
+            <p>No models are currently available. Make sure Ollama is running and has models installed.</p>
+            <hr>
+            <p class="mb-0">
+                <button class="btn btn-success" @onclick="ShowInstallModal">
+                    <i class="fas fa-plus"></i> Install a Model
+                </button>
+            </p>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            @foreach (var model in models)
+            {
+                <div class="col-md-6 col-lg-4 mb-3">
+                    <div class="card">
+                        <div class="card-body">
+                            <h5 class="card-title">@model.Name</h5>
+                            <div class="model-details">
+                                <p class="card-text">
+                                    <small class="text-muted">
+                                        <i class="fas fa-calendar"></i> Modified: @model.ModifiedAt.ToString("MM/dd/yyyy HH:mm")
+                                    </small>
+                                </p>
+                                <p class="card-text">
+                                    <small class="text-muted">
+                                        <i class="fas fa-hdd"></i> Size: @FormatBytes(model.Size)
+                                    </small>
+                                </p>
+                                <div class="mt-3">
+                                    <button class="btn btn-outline-danger btn-sm" 
+                                            @onclick="() => DeleteModel(model.Name)"
+                                            @onclick:stopPropagation="true">
+                                        <i class="fas fa-trash"></i> Delete
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<ModelInstallModal IsVisible="showInstallModal" 
+                   OnClose="HideInstallModal" 
+                   OnModelInstalled="OnModelInstalled"
+                   InstalledModels="models" />
+
+<ConfirmModal IsVisible="showConfirmDelete"
+              Title="Delete Model"
+              Message="@($"Are you sure you want to delete the model '{modelToDelete}'? This action cannot be undone.")"
+              ConfirmText="Delete"
+              ButtonClass="btn-danger"
+              OnConfirm="ConfirmDeleteModel"
+              OnCancel="CancelDelete" />
+
+@code {
+    private List<ModelInfo> models = new();
+    private bool isLoading = true;
+    private bool showInstallModal = false;
+    private bool showConfirmDelete = false;
+    private string modelToDelete = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadModels();
+    }
+
+    private async Task LoadModels()
+    {
+        isLoading = true;
+        StateHasChanged();
+        
+        models = await OllamaService.GetModelsAsync();
+        
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    private string FormatBytes(long bytes)
+    {
+        const int scale = 1024;
+        string[] orders = { "GB", "MB", "KB", "Bytes" };
+        long max = (long)Math.Pow(scale, orders.Length - 1);
+
+        foreach (string order in orders)
+        {
+            if (bytes > max)
+                return string.Format("{0:##.##} {1}", decimal.Divide(bytes, max), order);
+
+            max /= scale;
+        }
+        return "0 Bytes";
+    }
+
+    private void ShowInstallModal()
+    {
+        showInstallModal = true;
+    }
+
+    private void HideInstallModal()
+    {
+        showInstallModal = false;
+    }
+
+    private async Task OnModelInstalled()
+    {
+        await LoadModels();
+    }
+
+    private void DeleteModel(string modelName)
+    {
+        modelToDelete = modelName;
+        showConfirmDelete = true;
+    }
+
+    private async Task ConfirmDeleteModel()
+    {
+        showConfirmDelete = false;
+        var success = await OllamaService.DeleteModelAsync(modelToDelete);
+        if (success)
+        {
+            await LoadModels();
+        }
+        modelToDelete = string.Empty;
+    }
+
+    private void CancelDelete()
+    {
+        showConfirmDelete = false;
+        modelToDelete = string.Empty;
+    }
+}
+
+<style>
+    .models-container {
+        padding: 20px;
+    }
+
+    .card {
+        height: 100%;
+        transition: transform 0.2s;
+    }
+
+    .card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+
+    .model-details {
+        margin-top: 10px;
+    }
+
+    .model-details p {
+        margin-bottom: 5px;
+    }
+
+    .fa-calendar, .fa-hdd {
+        margin-right: 5px;
+    }
+</style>

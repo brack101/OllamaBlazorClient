@@ -1,0 +1,25 @@
+@inherits LayoutComponentBase
+
+<div class="container-fluid h-100">
+    <div class="row h-100">
+        <div class="col-md-3 bg-light sidebar">
+            <NavMenu />
+        </div>
+        <div class="col-md-9 main-content">
+            @Body
+        </div>
+    </div>
+</div>
+
+<style>
+    .sidebar {
+        padding: 20px;
+        border-right: 1px solid #dee2e6;
+    }
+    .main-content {
+        padding: 20px;
+    }
+    html, body, #app {
+        height: 100%;
+    }
+</style>

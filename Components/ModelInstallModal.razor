@@ -1,0 +1,246 @@
+@using OllamaBlazorClient.Models
+@using OllamaBlazorClient.Services
+@inject OllamaService OllamaService
+
+<div class="modal @(IsVisible ? "show d-block" : "d-none")" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Install Model</h5>
+                <button type="button" class="btn-close" @onclick="Close"></button>
+            </div>
+            <div class="modal-body">
+                @if (isInstalling)
+                {
+                    <div class="installing-section">
+                        <h6>Installing @currentModelName</h6>
+                        <div class="progress mb-3">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                                 style="width: @(progressPercentage)%; transition: width 0.3s ease;" 
+                                 role="progressbar">
+                                @(progressPercentage)%
+                            </div>
+                        </div>
+                        <div class="progress-details">
+                            <small class="text-muted d-block">@currentStatus</small>
+                            @if (downloadSpeed > 0)
+                            {
+                                <small class="text-muted d-block">Speed: @FormatSpeed(downloadSpeed)</small>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="install-options">
+                        <div class="mb-4">
+                            <h6>Popular Models</h6>
+                            <div class="row">
+                                @foreach (var model in popularModels)
+                                {
+                                    <div class="col-md-6 mb-3">
+                                        <div class="card h-100">
+                                            <div class="card-body">
+                                                <h6 class="card-title">@model.Name</h6>
+                                                <p class="card-text">@model.Description</p>
+                                                <small class="text-muted">@model.Tags</small>
+                                                <div class="mt-2">
+                                                    <button class="btn btn-primary btn-sm" 
+                                                            @onclick="() => InstallModel(model.Name)"
+                                                            disabled="@model.IsInstalled">
+                                                        @if (model.IsInstalled)
+                                                        {
+                                                            <i class="fas fa-check"></i>
+                                                            <text> Installed</text>
+                                                        }
+                                                        else
+                                                        {
+                                                            <i class="fas fa-download"></i>
+                                                            <text> Install</text>
+                                                        }
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="custom-install">
+                            <h6>Custom Model</h6>
+                            <div class="input-group">
+                                <input @bind="customModelName" class="form-control" 
+                                       placeholder="Enter model name (e.g., llama3.2:1b)" />
+                                <button class="btn btn-primary" @onclick="() => InstallModel(customModelName)" 
+                                        disabled="@(string.IsNullOrWhiteSpace(customModelName))">
+                                    <i class="fas fa-download"></i> Install
+                                </button>
+                            </div>
+                            <small class="text-muted">
+                                You can specify tags like 'llama3.2:1b' or 'mistral:7b-instruct-v0.1-q4_0'
+                            </small>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="modal-footer">
+                @if (!isInstalling)
+                {
+                    <button type="button" class="btn btn-secondary" @onclick="Close">Close</button>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool IsVisible { get; set; }
+    [Parameter] public EventCallback OnModelInstalled { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public List<ModelInfo> InstalledModels { get; set; } = new();
+
+    private List<PopularModel> popularModels = new();
+    private string customModelName = string.Empty;
+    private bool isInstalling = false;
+    private string currentModelName = string.Empty;
+    private string currentStatus = string.Empty;
+    private int progressPercentage = 0;
+    private long downloadSpeed = 0;
+    private long lastCompleted = 0;
+    private DateTime lastUpdateTime = DateTime.Now;
+
+    protected override void OnInitialized()
+    {
+        popularModels = OllamaService.GetPopularModels();
+        UpdateInstalledStatus();
+    }
+
+    protected override void OnParametersSet()
+    {
+        UpdateInstalledStatus();
+    }
+
+    private void UpdateInstalledStatus()
+    {
+        var installedModelNames = InstalledModels.Select(m => m.Name.Split(':')[0]).ToHashSet();
+        
+        foreach (var model in popularModels)
+        {
+            model.IsInstalled = installedModelNames.Contains(model.Name) || 
+                               installedModelNames.Any(name => name.StartsWith(model.Name));
+        }
+    }
+
+    private async Task InstallModel(string modelName)
+    {
+        if (string.IsNullOrWhiteSpace(modelName)) return;
+
+        isInstalling = true;
+        currentModelName = modelName;
+        currentStatus = "Connecting to Ollama...";
+        progressPercentage = 0;
+        downloadSpeed = 0;
+        lastCompleted = 0;
+        lastUpdateTime = DateTime.Now;
+        StateHasChanged();
+
+        try
+        {
+            currentStatus = $"Starting download of {modelName}...";
+            StateHasChanged();
+
+            // Start download in background task
+            var downloadTask = OllamaService.PullModelAsync(modelName, (Action<PullResponse>?)null);
+            
+            // Use a timer to update progress UI while download runs
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            var startTime = DateTime.Now;
+            
+            while (!downloadTask.IsCompleted)
+            {
+                await timer.WaitForNextTickAsync();
+                
+                var elapsed = DateTime.Now - startTime;
+                var estimatedProgress = Math.Min(90, (int)(elapsed.TotalSeconds * 3)); // Rough progress
+                
+                progressPercentage = estimatedProgress;
+                currentStatus = $"Downloading {modelName}... ({elapsed.TotalSeconds:F0}s)";
+                StateHasChanged();
+            }
+            
+            var success = await downloadTask;
+
+            if (success)
+            {
+                currentStatus = "Installation completed!";
+                progressPercentage = 100;
+                StateHasChanged();
+                await Task.Delay(1000); // Show completion for a moment
+                await OnModelInstalled.InvokeAsync();
+                await Close();
+            }
+            else
+            {
+                currentStatus = "Installation failed - check Ollama connection";
+                StateHasChanged();
+                await Task.Delay(3000);
+                isInstalling = false;
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            currentStatus = $"Error: {ex.Message}";
+            Console.WriteLine($"Installation error: {ex}");
+            StateHasChanged();
+            await Task.Delay(3000);
+            isInstalling = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Close()
+    {
+        IsVisible = false;
+        isInstalling = false;
+        customModelName = string.Empty;
+        downloadSpeed = 0;
+        await OnClose.InvokeAsync();
+    }
+
+    private string FormatSpeed(long bytesPerSecond)
+    {
+        if (bytesPerSecond < 1024) return $"{bytesPerSecond} B/s";
+        if (bytesPerSecond < 1024 * 1024) return $"{bytesPerSecond / 1024:F1} KB/s";
+        if (bytesPerSecond < 1024 * 1024 * 1024) return $"{bytesPerSecond / (1024 * 1024):F1} MB/s";
+        return $"{bytesPerSecond / (1024 * 1024 * 1024):F1} GB/s";
+    }
+}
+
+<style>
+    .installing-section {
+        text-align: center;
+        padding: 20px;
+    }
+
+    .progress {
+        height: 25px;
+    }
+
+    .card:hover {
+        transform: translateY(-2px);
+        transition: transform 0.2s;
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+    }
+
+    .custom-install {
+        border-top: 1px solid #dee2e6;
+        padding-top: 20px;
+    }
+
+    .modal.show {
+        animation: fadeIn 0.15s ease-in;
+    }
+
+</style>
