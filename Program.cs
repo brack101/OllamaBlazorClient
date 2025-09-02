@@ -4,8 +4,10 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorPages();
 builder.Services.AddServerSideBlazor();
-builder.Services.AddHttpClient();
-builder.Services.AddScoped<OllamaService>();
+builder.Services.AddHttpClient<OllamaService>(client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(30);
+});
 
 // Configure logging
 builder.Services.AddLogging(config =>

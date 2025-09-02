@@ -92,10 +92,10 @@ public class OllamaService
             
             var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
             
-            // Configure the existing client for longer timeout
-            _httpClient.Timeout = TimeSpan.FromMinutes(30);
+            // Use CancellationToken for timeout instead of modifying HttpClient
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(30));
             
-            var response = await _httpClient.PostAsync($"{_baseUrl}/api/pull", content);
+            var response = await _httpClient.PostAsync($"{_baseUrl}/api/pull", content, cts.Token);
             
             if (!response.IsSuccessStatusCode)
             {
